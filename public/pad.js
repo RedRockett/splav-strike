@@ -35,10 +35,33 @@ export function startPad(code, remote) {
     while (buf.length && t - buf[0].t > 5000) buf.shift();
     if (g && g.y != null && rate < 60) { const n = Math.hypot(g.x, g.y, g.z); if (n > 7) still = Math.asin(clamp(ios * g.y / n, -1, 1)) * 57.3; } // which way the phone points while it is calm
     if (!$('pset').hidden) { meter = Math.max(meter * 0.985, clamp((rate * (S?.str || 100) / 100 * cfg.my / 100 - 130) / 480, 0, 1)); $('mfill').style.width = meter * 100 + '%'; }
+    if (g && g.x != null) steer(t, dt, rate, gyro ? r : null, g);
     if (holding && gyro && mode === 'swing') { // follow whichever way the phone is held; the first big movement is the backswing
       const g2 = r.gamma || 0; if (!axis && rate > 70) { axis = Math.abs(g2) > Math.abs(r.alpha) ? 'gamma' : 'alpha'; dirn = r[axis] > 0 ? -1 : 1; }
       if (axis) swing = clamp(swing + (r[axis] || 0) * dirn * dt, -100, 60); net?.set({ swing: Math.round(swing) }); }
   }
+  // ---- stand and aim with the phone itself ----
+  // Leaning is measured from gravity, turning from the gyro. Both count from an anchor: where the phone was when it last came to rest.
+  let lean = 0, anchor = null, calmT = 0, locked = false, tx = 0, ta = 0;
+  function steer(t, dt, rate, r, g) {
+    const n = Math.hypot(g.x, g.y, g.z); if (n < 5) return;
+    const u = [g.x, g.y, g.z].map(v => ios * v / n); lean += (Math.asin(clamp(-u[0], -1, 1)) * 57.3 - lean) * Math.min(1, dt * 9);
+    if (!cfg.tilt || holding || locked || $('pturn').hidden || !$('pset').hidden || !$('pmenu').hidden) { if (holding) anchor = null; calmT = 0; return; }
+    if (rate > 130) { anchor = null; calmT = 0; return; } // that's an arm moving, not aiming
+    if (!anchor) { calmT = rate < 45 ? calmT + dt : 0; if (calmT > 0.3) { anchor = { lean, x: +$('px').value }; tx = anchor.x; ta = +$('pa').value; } return; }
+    const k = cfg.tsens / 100, d = lean - anchor.lean, m = Math.abs(d) < 2 ? 0 : d - Math.sign(d) * 2;
+    tx = clamp(anchor.x + m * 1.5 * k, -40, 40);
+    if (r) { const yaw = r.alpha * u[0] + (r.beta || 0) * u[1] + (r.gamma || 0) * u[2]; if (Math.abs(yaw) > 1.5) ta = clamp(ta - yaw * dt * 9 * k, -240, 240); }
+    const x = Math.round(tx), a = Math.round(ta); if (x !== +$('px').value || a !== +$('pa').value) { $('px').value = x; $('pa').value = a; aim(); }
+  }
+  const lock = v => { locked = v; if (!v) anchor = null; $('tlock').setAttribute('aria-pressed', v); $('tlock').textContent = v ? 'Aim locked' : 'Lock aim'; };
+  function tiltUi() { $('pturn').classList.toggle('tilt', cfg.tilt); $('trow').hidden = !cfg.tilt; $('px').disabled = $('pa').disabled = cfg.tilt; $('tiltb').textContent = cfg.tilt ? 'Use sliders' : 'Tilt to aim'; lock(false); draw(); }
+  async function setTilt(on) {
+    if (on && !await askMotion()) { on = false; note(!isSecureContext ? 'Tilting needs an https address, so use the sliders.' : 'This browser isn’t sharing motion, so use the sliders. Open the link in Safari or Chrome and allow motion.'); }
+    cfg.tilt = on; save('phone', cfg); tiltUi(); if (!$('pset').hidden) redraw();
+  }
+  $('tiltb').onclick = () => { note(); setTilt(!cfg.tilt); }; $('tlock').onclick = () => lock(!locked);
+  $('tcentre').onclick = () => { $('px').value = 0; $('pa').value = 0; lock(false); aim(); };
   async function askMotion() {
     if (motionOk) return true;
     try { if (perms && await perms.state?.('motion') !== 'granted') await perms.request(['motion']); } catch { /* fall through to the browser */ }
@@ -65,7 +88,7 @@ export function startPad(code, remote) {
     if (!name) { $('jerr').textContent = 'Type your name first.'; return; }
     $('jerr').textContent = ''; $('jbtn').disabled = true; store.set('name', name);
     $('proomcode').textContent = c.toUpperCase();
-    await setMode(mode);
+    await setMode(mode); if (cfg.tilt && !await askMotion()) cfg.tilt = false;
     show('pwait'); $('wtitle').textContent = 'Connecting…';
     navigator.wakeLock?.request('screen').catch(() => {});
     document.addEventListener('visibilitychange', () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); });
@@ -73,7 +96,7 @@ export function startPad(code, remote) {
       const s = peers.map(p => p.state).filter(p => p?.role === 'screen' && p.s).sort((a, b) => (+b.boot || 0) - (+a.boot || 0))[0], o = S; S = s ? s.s : null; screen = s; mir?.feed(s); if (S !== o || !S) draw();
     }, st => { $('plink').textContent = st === 'on' ? '' : st === 'full' ? 'This lane is full.' : st === 'none' ? 'Can’t connect from here. Sign in with an account that can open this page.' : 'Reconnecting…'; });
     names = [name]; let l = null; try { l = JSON.parse(store.get('look')); } catch { /* new */ }
-    if (!l) l = guess(); looks = [l]; push(); lane(); draw(); // an empty room sends nothing, so show "looking for the big screen" right away
+    if (!l) l = guess(); looks = [l]; push(); lane(); tiltUi(); // an empty room sends nothing, so show "looking for the big screen" right away
     invites($('pinv'), c);
   };
   let names = [], looks = []; const boot = Date.now(), n = k => Math.random() * k | 0, guess = () => ({ a: n(5), f: n(8), o: n(5), p: n(4), h: n(6), k: n(8), g: n(3), b: n(8), z: 1, l: 0 });
@@ -84,7 +107,7 @@ export function startPad(code, remote) {
     if (on && !mir && !laneBusy) { laneBusy = true; try { const m = await import('./watch.js'); if (cfg.lane) { mir = m.mirror($('plane')); mir.feed(screen); } else $('plane').hidden = true; } catch { cfg.lane = false; $('plane').hidden = true; } laneBusy = false; }
     if (!on && mir) { mir.stop(); mir = null; const c = $('plane').cloneNode(); $('plane').replaceWith(c); }
   }
-  const redraw = panel($('psetbody'), PHONE, cfg, k => { save('phone', cfg); if (k === 'lane' || k === '*') lane(); if (k === 'mode' || k === '*') setMode(cfg.mode, true); });
+  const redraw = panel($('psetbody'), PHONE, cfg, k => { save('phone', cfg); if (k === 'lane' || k === '*') lane(); if (k === 'mode' || k === '*') setMode(cfg.mode, true); if (k === 'tilt' || k === '*') setTilt(cfg.tilt); });
   for (const b of document.querySelectorAll('.psb')) b.onclick = () => { redraw(); $('pset').hidden = false; $('pmenu').hidden = true; };
   $('psetdone').onclick = () => { $('pset').hidden = true; };
   let ed = null, who = 0;
@@ -125,10 +148,10 @@ export function startPad(code, remote) {
       $('orows').replaceChildren(...[...S.players].sort((a, b) => b.t - a.t).map(p => { const li = document.createElement('li'), b = document.createElement('b'); li.textContent = p.n; b.textContent = p.t; li.append(b); if (p.t === best) li.className = 'win'; return li; })); return;
     }
     if (mine && S.phase === 'aim' && sent !== S.turn) {
-      if (turn !== S.turn) { turn = S.turn; if (S.fresh) { $('px').value = 0; $('pa').value = 0; } aim(); buzz(40); }
+      if (turn !== S.turn) { turn = S.turn; if (S.fresh) { $('px').value = 0; $('pa').value = 0; } lock(false); aim(); buzz(40); }
       show('pturn'); const p = S.players[S.up.i];
       $('pturn').style.setProperty('--c', COLORS[S.up.i]); $('tname').textContent = p.n + ', you’re up';
-      $('how').textContent = mode === 'swing' ? 'Hold the ball, swing your arm, let go' : 'Flick the ball up the lane'; return;
+      $('how').textContent = cfg.tilt ? (mode === 'swing' ? 'Lean to move, turn to aim. Hold the ball, swing, let go' : 'Lean to move, turn to aim, then flick the ball') : mode === 'swing' ? 'Hold the ball, swing your arm, let go' : 'Flick the ball up the lane'; return;
     }
     show('pwait'); $('pstart').hidden = $('addp').hidden = true;
     const p = S.up && S.players[S.up.i];
@@ -142,7 +165,7 @@ export function startPad(code, remote) {
   const ball = $('pball'); let path = [], down = 0;
   // anywhere that isn't a slider or a button grabs the ball, so there is no need to look down mid-swing
   const zone = $('pturn'); let finger = null;
-  const free = e => !e.target.closest('input,label,#prow');
+  const free = e => !e.target.closest('input,label,#prow,#trow');
   zone.addEventListener('touchstart', e => { if (free(e) && e.cancelable) e.preventDefault(); }, { passive: false }); // no long-press menus
   zone.onpointerdown = e => { if (!free(e)) return; e.preventDefault(); finger = e.pointerId; holding = true; down = performance.now(); swing = 0; axis = ''; path = [{ t: performance.now(), x: e.clientX, y: e.clientY }]; ball.classList.add('held'); net.set({ hold: true, swing: 0 }); buzz(15); note(); e0 = still ?? -60; };
   addEventListener('pointermove', e => { if (holding && e.pointerId === finger) { path.push({ t: performance.now(), x: e.clientX, y: e.clientY }); if (mode === 'flick') net.set({ swing: Math.round(clamp((path[0].y - e.clientY) / innerHeight * 260, -90, 50)) }); } });

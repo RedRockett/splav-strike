@@ -37,7 +37,9 @@ export const PHONE = [
   ['Swing', [
     { k: 'my', label: 'My swing strength', type: 'range', min: 40, max: 200, step: 5, def: 100, fmt: pct, lo: 'Softer throw', hi: 'Stronger throw' },
     { k: 'mycurve', label: 'My curve', type: 'range', min: 0, max: 200, step: 10, def: 100, fmt: pct, lo: 'None', hi: 'Wild' },
-    { k: 'mode', label: 'How I throw', type: 'seg', opts: [['swing', 'Swing'], ['flick', 'Flick']], def: 'swing' }]],
+    { k: 'mode', label: 'How I throw', type: 'seg', opts: [['swing', 'Swing'], ['flick', 'Flick']], def: 'swing' },
+    { k: 'tilt', label: 'Stand and aim by moving the phone', type: 'bool', def: false, help: 'Lean the phone left or right to move, turn it left or right to aim. Holding the ball locks both.' },
+    { k: 'tsens', label: 'Stand and aim sensitivity', type: 'range', min: 40, max: 200, step: 10, def: 100, fmt: pct, lo: 'Fine', hi: 'Quick' }]],
   ['Phone', [
     { k: 'lane', label: 'Show the lane on this phone', type: 'bool', def: false, help: 'For playing away from the big screen. Uses more battery.' },
     { k: 'vib', label: 'Vibration', type: 'bool', def: true, help: 'iPhones don’t allow this in a browser.' },
