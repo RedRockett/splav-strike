@@ -1,0 +1,24 @@
+{
+  "name": "splav-strike",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "type": "module",
+  "private": "true",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "cannon-es": "^0.20.0",
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.170.0"
+  }
+}
