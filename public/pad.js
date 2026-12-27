@@ -16,7 +16,10 @@ export function startPad(code, remote) {
   const show = v => { for (const s of document.querySelectorAll('#pad > section')) s.hidden = s.id !== v; };
   const note = (t = '') => { $('pnote').textContent = t; };
   $('pname').value = store.get('name') || ''; $('pcode').value = code || '';
-  $('codebox').hidden = !!code; show('pjoin');
+  show('pjoin');
+  $('pcode').oninput = e => { e.target.value = e.target.value.replace(/[^a-z0-9]/gi, ''); };
+  // start over on the join screen; the page reload also drops the old connection
+  for (const b of document.querySelectorAll('.proomb')) b.onclick = () => { location.hash = '#pad'; location.reload(); };
   if (!code) findLanes(l => { $('lanes').replaceChildren(...l.map(c => { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Lane ' + c.toUpperCase(); b.onclick = () => { $('pcode').value = c; }; return b; })); });
 
   // ---- motion ---------------------------------------------------------------
@@ -58,9 +61,10 @@ export function startPad(code, remote) {
   $('pform').onsubmit = async e => {
     e.preventDefault();
     const c = $('pcode').value.trim().toLowerCase(), name = $('pname').value.trim().slice(0, 12);
-    if (!/^[a-z0-9]{4}$/.test(c)) { $('jerr').textContent = 'Type the 4-character code from the big screen.'; return; }
+    if (!/^[a-z0-9]{4}$/.test(c)) { $('jerr').textContent = 'The room code has 4 letters or numbers. It’s on the big screen.'; return; }
     if (!name) { $('jerr').textContent = 'Type your name first.'; return; }
     $('jerr').textContent = ''; $('jbtn').disabled = true; store.set('name', name);
+    $('proomcode').textContent = c.toUpperCase();
     await setMode(mode);
     show('pwait'); $('wtitle').textContent = 'Connecting…';
     navigator.wakeLock?.request('screen').catch(() => {});
@@ -69,7 +73,7 @@ export function startPad(code, remote) {
       const s = peers.map(p => p.state).filter(p => p?.role === 'screen' && p.s).sort((a, b) => (+b.boot || 0) - (+a.boot || 0))[0], o = S; S = s ? s.s : null; screen = s; mir?.feed(s); if (S !== o || !S) draw();
     }, st => { $('plink').textContent = st === 'on' ? '' : st === 'full' ? 'This lane is full.' : st === 'none' ? 'Can’t connect from here. Sign in with an account that can open this page.' : 'Reconnecting…'; });
     names = [name]; let l = null; try { l = JSON.parse(store.get('look')); } catch { /* new */ }
-    if (!l) l = guess(); looks = [l]; push(); lane();
+    if (!l) l = guess(); looks = [l]; push(); lane(); draw(); // an empty room sends nothing, so show "looking for the big screen" right away
     invites($('pinv'), c);
   };
   let names = [], looks = []; const boot = Date.now(), n = k => Math.random() * k | 0, guess = () => ({ a: n(5), f: n(8), o: n(5), p: n(4), h: n(6), k: n(8), g: n(3), b: n(8), z: 1, l: 0 });
@@ -104,7 +108,8 @@ export function startPad(code, remote) {
   // ---- drawing ------------------------------------------------------------------
   function draw() {
     if (!net) return;
-    if (!S) { show('pwait'); $('wtitle').textContent = 'Looking for the big screen…'; $('wtext').textContent = 'Keep the game open on your computer or TV.'; $('pstart').hidden = $('addp').hidden = $('wmenu').hidden = true; inLobby(false); return; }
+    $('proom').hidden = !!S && S.phase !== 'lobby';
+    if (!S) { show('pwait'); $('wtitle').textContent = 'Looking for the big screen…'; $('wtext').textContent = 'Keep the game open on your computer or TV, and check that the room code matches.'; $('pstart').hidden = $('addp').hidden = $('wmenu').hidden = true; inLobby(false); return; }
     inLobby(S.phase === 'lobby');
     $('wmenu').hidden = S.phase === 'lobby'; if (S.phase === 'lobby') pmenu(false);
     if (S.last && S.last.id !== seenLast) { seenLast = S.last.id; if (S.last.pid === pid) buzz(S.last.big ? [80, 60, 80, 60, 240] : 60); }
