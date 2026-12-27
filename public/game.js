@@ -21,7 +21,7 @@ export async function startScreen() {
   let me; try { me = JSON.parse(localStorage.getItem('splav.kb')) || {}; } catch { me = {}; } me = { n: String(me.n || 'You').slice(0, 12), look: me.look ? cleanLook(me.look) : randomLook() };
 
   let code = sess.get('code'); if (!code) { code = Array.from({ length: 4 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.random() * 31 | 0]).join(''); sess.set('code', code); }
-  let M = null, phase = 'lobby', turnId = '', last = null, clock = 0, aim = { x: 0, a: 0 }, hold = false, swing = 0, sw = 0, spinKey = 0, power = -1, plan = null, pending = null, thrower = 0;
+  let M = null, phase = 'lobby', turnId = '', last = null, clock = 0, aim = { x: 0, a: 0 }, hold = false, swing = 0, sw = 0, spinKey = 0, power = -1, plan = null, pending = null, goal = null, thrower = 0;
   let pads = [], watchers = 0, seen = {}, wasUp = [], paused = false, lastPeers = [], left = 0, net = { set() {} };
   const up = () => M.players[M.cur], card = () => up().card, frame = () => card()[M.f];
 
@@ -53,7 +53,7 @@ export async function startScreen() {
   }
   function nextTurn(again) {
     card()[M.f] ||= []; phase = 'aim'; clock = 0; turnId = Math.random().toString(36).slice(2, 9); thrower = M.cur; left = cfg.limit;
-    if (!frame().length && !again) aim = { x: 0, a: 0 };
+    goal = null; if (!frame().length && !again) aim = { x: 0, a: 0 };
     hold = false; swing = 0; power = -1; spinKey = 0; alley.stow(); view.setCrew(M.players.map(p => p.look)); view.ballColor(up().look, M.cur);
     sess.set('match', M); hud(); say();
   }
@@ -69,6 +69,7 @@ export async function startScreen() {
   }
   // A phone sends what the arm did; this turns it into a throw.
   function fromPhone(s) {
+    if (goal) aim = goal; // throw from exactly where the phone aimed
     const pk = num(s.pk) * cfg.str / 100, e = num(s.e, -40), tw = clamp(num(s.tw), -1.5, 1.5);
     if (s.back && cfg.back) { phase = 'oops'; clock = 0; hold = false; last = { id: turnId, pid: up().pid, text: 'Oops, behind you!', kind: 'bad' }; banner(last.text); view.hopDucks(); snd.wake(); snd.sad(); hud(); say(); return; }
     const early = clamp((-50 - e) / 40, 0, 1), late = clamp((e - 25) / 60, 0, 1); // let go early: more spin. Let go late: straighter and higher
@@ -126,7 +127,7 @@ export async function startScreen() {
     }
     const p = M && phase === 'aim' && pads.find(q => q.pid === up().pid);
     if (p) {
-      if (p.aim?.turn === turnId) aim = { x: clamp(num(p.aim.x), -0.4, 0.4), a: clamp(num(p.aim.a), -2.4, 2.4) };
+      if (p.aim?.turn === turnId) goal = { x: clamp(num(p.aim.x), -0.4, 0.4), a: clamp(num(p.aim.a), -2.4, 2.4) };
       hold = !!p.hold; swing = clamp(num(p.swing), -100, 100);
       if (p.shot?.turn === turnId && !paused) fromPhone(p.shot);
     }
@@ -207,6 +208,8 @@ export async function startScreen() {
     if (paused) dt = 0; clock += dt;
     const holding = hold || power >= 0;
     if (phase === 'aim') {
+      if (keys.ArrowLeft || keys.ArrowRight || keys.KeyA || keys.KeyD) goal = null;
+      if (goal) { const f = 1 - Math.exp(-dt * 16); aim.x += (goal.x - aim.x) * f; aim.a += (goal.a - aim.a) * f; } // glide between the phone's updates
       if (power < 0) { aim.x = clamp(aim.x + ((keys.ArrowRight || 0) - (keys.ArrowLeft || 0)) * dt * 0.35, -0.4, 0.4); aim.a = clamp(aim.a + ((keys.KeyD || 0) - (keys.KeyA || 0)) * dt * 1.3, -2.4, 2.4); }
       else { keys.t += dt; power = 0.5 - 0.5 * Math.cos(keys.t * lvl().pace); swing = -power * 75; $('meter').hidden = false; $('fill').style.width = power * 100 + '%'; $('curve').textContent = (spinKey ? 'Curve ' + (spinKey > 0 ? 'right' : 'left') : 'Power') + (keys.KeyW ? ', lofted' : ''); }
       sw += ((holding ? swing * Math.PI / 180 : 0) - sw) * Math.min(1, dt * 18); ball.visible = true; ball.scale.setScalar(alley.r / LANE.R); ball.quaternion.identity(); view.held(aim, sw, holding);

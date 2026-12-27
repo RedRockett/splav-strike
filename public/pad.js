@@ -41,32 +41,39 @@ export function startPad(code, remote) {
       if (axis) swing = clamp(swing + (r[axis] || 0) * dirn * dt, -100, 60); net?.set({ swing: Math.round(swing) }); }
   }
   // ---- stand and aim with the phone itself ----
-  // Leaning is measured from gravity, turning from the gyro. Both count from an anchor: where the phone was when it last came to rest.
-  let lean = 0, anchor = null, calmT = 0, locked = false, tx = 0, ta = 0;
+  // The centre is set once (or with the Centre button) and then kept for the whole game: a new turn starts from where
+  // the phone really points, never from an assumed centre. Leaning comes from gravity, the direction from the phone's
+  // own orientation sensor, which stays true through a swing. Without that sensor the gyro is added up instead.
+  let lean = 0, lean0 = 0, head = 0, head0 = null, gyroYaw = 0, headT = -9999, calmT = 0, locked = false, tx = 0, ta = 0;
+  let fused = null; // lean from the phone's own blended sensors: far steadier than raw gravity in a moving hand
+  function onTurn(e) { if (e.alpha == null || e.beta == null) return; if (e.gamma != null) fused = Math.asin(clamp(Math.cos(e.beta / 57.3) * Math.sin(e.gamma / 57.3), -1, 1)) * 57.3; if (Math.abs(e.beta) > 75) return; if (headT < 0 && head0 !== null) head0 = null; headT = performance.now(); head = e.alpha; }
+  const off = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
   function steer(t, dt, rate, r, g) {
     const n = Math.hypot(g.x, g.y, g.z); if (n < 5) return;
-    const u = [g.x, g.y, g.z].map(v => ios * v / n); lean += (Math.asin(clamp(-u[0], -1, 1)) * 57.3 - lean) * Math.min(1, dt * 9);
-    if (!cfg.tilt || holding || locked || $('pturn').hidden || !$('pset').hidden || !$('pmenu').hidden) { if (holding) anchor = null; calmT = 0; return; }
-    if (rate > 130) { anchor = null; calmT = 0; return; } // that's an arm moving, not aiming
-    if (!anchor) { calmT = rate < 45 ? calmT + dt : 0; if (calmT > 0.3) { anchor = { lean, x: +$('px').value }; tx = anchor.x; ta = +$('pa').value; } return; }
-    const k = cfg.tsens / 100, d = lean - anchor.lean, m = Math.abs(d) < 2 ? 0 : d - Math.sign(d) * 2;
-    tx = clamp(anchor.x + m * 1.5 * k, -40, 40);
-    if (r) { const yaw = r.alpha * u[0] + (r.beta || 0) * u[1] + (r.gamma || 0) * u[2]; if (Math.abs(yaw) > 1.5) ta = clamp(ta - yaw * dt * 9 * k, -240, 240); }
-    const x = Math.round(tx), a = Math.round(ta); if (x !== +$('px').value || a !== +$('pa').value) { $('px').value = x; $('pa').value = a; aim(); }
+    const u = [g.x, g.y, g.z].map(v => ios * v / n); if (fused !== null) lean = fused; else lean += (Math.asin(clamp(-u[0], -1, 1)) * 57.3 - lean) * Math.min(1, dt * 9);
+    if (headT < 0 && r) { const yaw = r.alpha * u[0] + (r.beta || 0) * u[1] + (r.gamma || 0) * u[2]; if (Math.abs(yaw) > 1 && !holding && rate < 130) gyroYaw += yaw * dt; head = gyroYaw; }
+    if (!cfg.tilt || holding || locked || $('pturn').hidden || !$('pset').hidden || !$('pmenu').hidden || rate > 130) { calmT = 0; return; } // over 130 is an arm moving, not aiming
+    if (calmT < 0.3) { calmT = rate < 45 ? calmT + dt : 0; tx = +$('px').value; ta = +$('pa').value; return; }
+    if (head0 === null) head0 = head;
+    const k = cfg.tsens / 100, d = off(lean, lean0), m = Math.abs(d) < 2 ? 0 : d - Math.sign(d) * 2, s = 0.3 + 2 * (1 - cfg.smooth / 100);
+    // small differences are mostly hand shake, so they settle slowly; big ones are real moves and are followed quickly
+    const ease = (now, goal, w) => now + (goal - now) * (1 - Math.exp(-dt * s * Math.min(13, 2.5 + Math.abs(goal - now) * w)));
+    tx = ease(tx, clamp(m * 1.5 * k, -40, 40), 1.1); ta = ease(ta, clamp(-off(head, head0) * 9 * k, -240, 240), 0.13);
+    const x = Math.round(tx * 10) / 10, a = Math.round(ta * 2) / 2; if (x !== +$('px').value || a !== +$('pa').value) { $('px').value = x; $('pa').value = a; aim(); }
   }
-  const lock = v => { locked = v; if (!v) anchor = null; $('tlock').setAttribute('aria-pressed', v); $('tlock').textContent = v ? 'Aim locked' : 'Lock aim'; };
+  const lock = v => { locked = v; $('tlock').setAttribute('aria-pressed', v); $('tlock').textContent = v ? 'Aim locked' : 'Lock aim'; };
   function tiltUi() { $('pturn').classList.toggle('tilt', cfg.tilt); $('trow').hidden = !cfg.tilt; $('px').disabled = $('pa').disabled = cfg.tilt; $('tiltb').textContent = cfg.tilt ? 'Use sliders' : 'Tilt to aim'; lock(false); draw(); }
   async function setTilt(on) {
     if (on && !await askMotion()) { on = false; note(!isSecureContext ? 'Tilting needs an https address, so use the sliders.' : 'This browser isn’t sharing motion, so use the sliders. Open the link in Safari or Chrome and allow motion.'); }
-    cfg.tilt = on; save('phone', cfg); tiltUi(); if (!$('pset').hidden) redraw();
+    if (on && !cfg.tilt) head0 = null; cfg.tilt = on; save('phone', cfg); tiltUi(); if (on) note('Point the phone straight at the lane and tap Centre.'); if (!$('pset').hidden) redraw();
   }
   $('tiltb').onclick = () => { note(); setTilt(!cfg.tilt); }; $('tlock').onclick = () => lock(!locked);
-  $('tcentre').onclick = () => { $('px').value = 0; $('pa').value = 0; lock(false); aim(); };
+  $('tcentre').onclick = () => { lean0 = lean; head0 = head; tx = ta = 0; $('px').value = 0; $('pa').value = 0; lock(false); aim(); note(); };
   async function askMotion() {
     if (motionOk) return true;
     try { if (perms && await perms.state?.('motion') !== 'granted') await perms.request(['motion']); } catch { /* fall through to the browser */ }
     try { if (window.DeviceMotionEvent?.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') return false; } catch { return false; }
-    removeEventListener('devicemotion', onMotion); addEventListener('devicemotion', onMotion);
+    removeEventListener('devicemotion', onMotion); addEventListener('devicemotion', onMotion); removeEventListener('deviceorientation', onTurn); addEventListener('deviceorientation', onTurn);
     for (let i = 0; i < 14 && !motionOk; i++) await new Promise(f => setTimeout(f, 100));
     return motionOk;
   }
