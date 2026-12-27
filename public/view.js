@@ -56,11 +56,10 @@ export function makeView(canvas) {
     for (const x of [42, 92]) { L(V(x, -2), V(x, 31), 0.8); for (let k = 1; k < 8; k++) { L(V(x, 31 - k), V(x - k * 3.4, 5)); L(V(x, 31 - k), V(x + k * 3.4, 5)); } } }
 
   // the raft
-  const plank = tex(512, 512, (g, w, h) => { for (let i = 0; i < 8; i++) { const v = 105 + rnd() * 30; g.fillStyle = `rgb(${v + 22},${v * 0.66},${v * 0.52})`; g.fillRect(i * 64, 0, 64, h); g.globalAlpha = 0.12; g.fillStyle = '#2a0f12'; for (let k = 0; k < 14; k++) g.fillRect(i * 64 + rnd() * 60, 0, 1 + rnd() * 2, h); g.globalAlpha = 1; g.fillStyle = '#3a1a1e'; g.fillRect(i * 64, 0, 3, h); const y = rnd() * h; g.fillRect(i * 64, y, 64, 3); } });
+  const plank = tex(1024, 1024, (g, w, h) => { g.scale(2, 2); w = h = 512; for (let i = 0; i < 8; i++) { const v = 105 + rnd() * 30; g.fillStyle = `rgb(${v + 22},${v * 0.66},${v * 0.52})`; g.fillRect(i * 64, 0, 64, h); g.globalAlpha = 0.12; g.fillStyle = '#2a0f12'; for (let k = 0; k < 14; k++) g.fillRect(i * 64 + rnd() * 60, 0, 1 + rnd() * 2, h); g.globalAlpha = 1; g.fillStyle = '#3a1a1e'; g.fillRect(i * 64, 0, 3, h); const y = rnd() * h; g.fillRect(i * 64, y, 64, 3); } });
   plank.wrapS = plank.wrapT = T.RepeatWrapping; plank.repeat.set(3, 9);
   const deckM = mat('#ffffff', { map: plank, roughness: 0.8 });
-  for (const s of [-1, 1]) add(boxg(2.7, 0.24, 26), deckM, s * 2.2, -0.13, -9.6, false);
-  add(boxg(7.1, 0.24, 3.4), deckM, 0, -0.125, 1.75, false);
+  for (const s of [-1, 1]) add(boxg(2.72, 0.24, 26), deckM, s * 2.19, -0.13, -9.6, false);
   const drum = new T.CylinderGeometry(0.5, 0.5, 2.6, 18).rotateX(Math.PI / 2), drumM = mat('#e0503f', { roughness: 0.5 });
   for (const s of [-1, 1]) for (let z = 2; z > -23; z -= 3.1) add(drum, drumM, s * 3.05, -0.85, z);
 
@@ -74,7 +73,13 @@ export function makeView(canvas) {
   });
   add(boxg(LANE.half * 2, 0.12, 20.6), mat('#ffffff', { map: wood, roughness: 0.22 }), 0, -0.06, LANE.end + 10.35, false);
   const gm = mat('#17464d', { roughness: 0.35, side: T.DoubleSide });
-  for (const s of [-1, 1]) { const g = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, 20.6, 14, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), gm); g.position.set(s * (LANE.half + 0.12), 0, LANE.end + 10.35); g.receiveShadow = true; sc.add(g); add(boxg(0.07, 0.09, 20.6), mat('#fff3df'), s * (LANE.half + 0.275), -0.005, LANE.end + 10.35, false); }
+  for (const s of [-1, 1]) { const g = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, 20.6, 14, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), gm); g.position.set(s * (LANE.half + 0.12), 0, LANE.end + 10.35); g.receiveShadow = true; sc.add(g); add(boxg(0.07, 0.09, 3.4 - LANE.end), mat('#fff3df'), s * (LANE.half + 0.275), -0.005, (3.4 + LANE.end) / 2, false); }
+  // the approach: one smooth floor between the side rails, with boards the same width as the lane's
+  { const W = LANE.half * 2 + 0.48, Z = 3.37, floor = tex(1024, 2048, (g, w, h) => {
+      const n = 29, b = w / n; for (let i = 0; i < n; i++) { const a = rnd() * 16; g.fillStyle = `rgb(${214 + a},${152 + a},${96 + a})`; g.fillRect(i * b, 0, b + 1, h); g.fillStyle = 'rgba(110,55,20,.09)'; for (let k = 0; k < 6; k++) g.fillRect((i + rnd()) * b, 0, 1.5, h); g.fillStyle = 'rgba(95,45,20,.4)'; g.fillRect(i * b, 0, 1.5, h); }
+      g.fillStyle = '#0f6b74'; for (const y of [0.22, 0.75]) for (let k = -3; k <= 3; k++) { g.beginPath(); g.ellipse(w / 2 + k * b * 4, h * y, 9, 9 * (h / Z) / (w / W), 0, 0, 7); g.fill(); }
+    });
+    add(boxg(W, 0.12, Z), mat('#ffffff', { map: floor, roughness: 0.3 }), 0, -0.054, 0.03 + Z / 2, false); }
 
   // wheelhouse over the pins
   const cream = mat('#fff3df', { roughness: 0.55 }), teal = mat('#0f6b74', { roughness: 0.5 }), coral = mat('#ff6b57', { roughness: 0.5 });
@@ -150,7 +155,7 @@ export function makeView(canvas) {
   let partyT = 9, confT = 9; const party = () => { confT = 0; bits.forEach(b => { b.p.set((Math.random() - 0.5) * 1.6, 0.5, LANE.head + 0.9); b.v.set((Math.random() - 0.5) * 5, 3 + Math.random() * 4, 1 + Math.random() * 5); }); };
 
   const hemi = new T.HemisphereLight(); sc.add(hemi);
-  const sun = new T.DirectionalLight('#ffb27a', 2.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.012; Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 5, bottom: -5, near: 1, far: 30 }); sc.add(sun, sun.target);
+  const sun = new T.DirectionalLight('#ffb27a', 2.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.022; Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 5, bottom: -5, near: 1, far: 30 }); sc.add(sun, sun.target);
 
   let cfg = { quality: 'auto', time: '', guide: 'full', cam: 'follow', confetti: true, ducks: true }, ratio = 1.5, slow = 0, slowT = 0;
   const size = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; gl.setPixelRatio(Math.min(devicePixelRatio, ratio)); gl.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 62 : 43; cam.updateProjectionMatrix(); };
